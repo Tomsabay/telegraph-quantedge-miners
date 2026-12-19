@@ -507,3 +507,105 @@ def handle_financial_data(asset: str) -> dict:
         pass
 
     raise ValueError(f"Could not resolve financial data for asset: {q}")
+
+
+_LLAMA_PROTO_CACHE: dict = {"ts": 0.0, "protocols": [], "chains": []}
+
+
+def handle_crypto_price(symbol: str) -> dict:
+    sym = (symbol or "BTC").strip().upper()
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    # 1. Try Hyperliquid live mid/oracle prices (instant, no rate limit, 235+ tokens)
+    try:
+        req = urllib.request.Request(
+            "https://api.hyperliquid.xyz/info",
+            data=json.dumps({"type": "allMids"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": UA},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, context=CTX, timeout=10) as r:
+            mids = json.loads(r.read().decode("utf-8"))
+        if sym in mids:
+            px = float(mids[sym])
+            return {"symbol": sym, "price_usd": px, "source": "hyperliquid.xyz", "as_of": now_iso}
+    except Exception:
+        pass
+    # 2. Fallback to CoinGecko exact native crypto search
+    res = handle_financial_data(sym)
+    return {
+        "symbol": sym,
+        "price_usd": float(res["price_usd"]),
+        "source": res.get("source", "coingecko.com"),
+        "as_of": res.get("as_of", now_iso),
+    }
+
+
+def handle_stock_price(ticker: str) -> dict:
+    tk = (ticker or "AAPL").strip().upper()
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    ch = _get_json(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(tk)}?interval=1d&range=5d",
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=12,
+    )
+    meta = ((ch.get("chart") or {}).get("result") or [{}])[0].get("meta") or {}
+    px = float(meta.get("regularMarketPrice") or 0.0)
+    if px <= 0:
+        raise ValueError(f"Could not fetch live share price for ticker: {tk}")
+    return {
+        "ticker": tk,
+        "price_usd": round(px, 4),
+        "currency": meta.get("currency", "USD"),
+        "exchange": meta.get("exchangeName"),
+        "source": "finance.yahoo.com",
+        "as_of": now_iso,
+    }
+
+
+def handle_tvl_lookup(protocol: str) -> dict:
+    q = (protocol or "Aave").strip()
+    ql = q.lower()
+    slug_q = re.sub(r"[^a-z0-9]+", "-", ql).strip("-")
+    now = time.time()
+    if not _LLAMA_PROTO_CACHE["protocols"] or now - _LLAMA_PROTO_CACHE["ts"] > 600:
+        _LLAMA_PROTO_CACHE["protocols"] = _get_json("https://api.llama.fi/protocols", timeout=20)
+        _LLAMA_PROTO_CACHE["chains"] = _get_json("https://api.llama.fi/v2/chains", timeout=20)
+        _LLAMA_PROTO_CACHE["ts"] = now
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+
+    # Check chains exact match first (e.g. "Ethereum", "Solana", "Arbitrum", "Base")
+    for c in _LLAMA_PROTO_CACHE["chains"]:
+        cn = str(c.get("name") or "").lower()
+        if cn == ql or str(c.get("gecko_id") or "").lower() == ql:
+            return {
+                "protocol_or_chain": c.get("name"),
+                "kind": "chain",
+                "tvl_usd": round(float(c.get("tvl") or 0.0), 2),
+                "source": "api.llama.fi",
+                "as_of": now_iso,
+            }
+
+    # Check protocols exact slug / exact name / prefix
+    best = None
+    for p in _LLAMA_PROTO_CACHE["protocols"]:
+        ps = str(p.get("slug") or "").lower()
+        pn = str(p.get("name") or "").lower()
+        if ps == slug_q or pn == ql:
+            best = p
+            break
+    if not best:
+        cands = [p for p in _LLAMA_PROTO_CACHE["protocols"] if slug_q in str(p.get("slug") or "").lower() or ql in str(p.get("name") or "").lower()]
+        if cands:
+            cands.sort(key=lambda x: float(x.get("tvl") or 0.0), reverse=True)
+            best = cands[0]
+    if not best:
+        raise ValueError(f"Could not find DeFiLlama protocol or chain: {q}")
+    return {
+        "protocol_or_chain": best.get("name"),
+        "slug": best.get("slug"),
+        "kind": "protocol",
+        "tvl_usd": round(float(best.get("tvl") or 0.0), 2),
+        "category": best.get("category"),
+        "source": "api.llama.fi",
+        "as_of": now_iso,
+    }

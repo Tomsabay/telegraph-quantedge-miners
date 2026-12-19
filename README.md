@@ -24,3 +24,11 @@ curl -sS "https://stylefuse.top/x402/telegraph/financial-data?asset=AAPL"
 ## Companion QuantEdge Labs Services
 - Official MCP Registry (`top.stylefuse/quantedge-labs`): `POST https://stylefuse.top/x402/mcp`
 - Live Free Terminals: [Polymarket Arb](https://stylefuse.top/quant-arb/) · [Perp Funding](https://stylefuse.top/funding/) · [SEC Form 4 Insiders](https://stylefuse.top/insiders/) · [Grants & FDA](https://stylefuse.top/grants/) · [Website Auditor](https://stylefuse.top/audit/)
+
+
+## Miner #2 (`slug: quantedge-labs-markets`) — Real-Time Markets & DeFi TVL
+- **Hosted Telegraph V2 YAML**: https://stylefuse.top/telegraph/quantedge-markets-miner.yaml
+- **3 Canonical Intents**:
+  1. `CRYPTO_PRICE_USD` — `GET /telegraph/crypto-price?symbol=BTC` (Hyperliquid live mids + CoinGecko fallback)
+  2. `STOCK_PRICE_US_EQUITY` — `GET /telegraph/stock-price?ticker=AAPL` (Yahoo Finance live market feed)
+  3. `TVL_LOOKUP_GENERAL` — `GET /telegraph/tvl-lookup?protocol=Aave` (DeFiLlama live protocol & chain TVL)

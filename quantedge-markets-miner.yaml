@@ -1,0 +1,76 @@
+version: "1"
+kind: miner
+slug: quantedge-labs-markets
+protocol: generic
+name: QuantEdge Labs Real-Time Markets & DeFi TVL Miner
+description: Low-latency real-time market price and DeFi TVL oracle serving Hyperliquid/CoinGecko crypto prices, Yahoo Finance US equity prices, and DeFiLlama protocol & chain TVL.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/crypto-price
+    external_path: /telegraph/crypto-price
+    method: GET
+    description: Current cryptocurrency spot/mid price in US dollars sourced from Hyperliquid live mids with CoinGecko fallback.
+    intents:
+      - CRYPTO_PRICE_USD
+    params:
+      query:
+        required:
+          - name: symbol
+            type: string
+            intents: ["*"]
+            description: "Cryptocurrency ticker symbol (e.g. BTC, ETH, SOL, AAVE)."
+  - path: /telegraph/stock-price
+    external_path: /telegraph/stock-price
+    method: GET
+    description: Current US-listed equity share price in US dollars sourced from Yahoo Finance live market feed.
+    intents:
+      - STOCK_PRICE_US_EQUITY
+    params:
+      query:
+        required:
+          - name: ticker
+            type: string
+            intents: ["*"]
+            description: "US stock ticker symbol (e.g. AAPL, NVDA, MSFT, TSLA)."
+  - path: /telegraph/tvl-lookup
+    external_path: /telegraph/tvl-lookup
+    method: GET
+    description: Current Total Value Locked (TVL) in US dollars for any DeFi protocol or blockchain via DeFiLlama.
+    intents:
+      - TVL_LOOKUP_GENERAL
+    params:
+      query:
+        required:
+          - name: protocol
+            type: string
+            intents: ["*"]
+            description: "DeFi protocol or chain name (e.g. Aave, Lido, Uniswap, Ethereum, Solana)."
+semantics:
+  supported_intents:
+    - CRYPTO_PRICE_USD
+    - STOCK_PRICE_US_EQUITY
+    - TVL_LOOKUP_GENERAL
+intent_mapping:
+  CRYPTO_PRICE_USD:
+    endpoint: /telegraph/crypto-price
+    input:
+      symbol: { from: symbol }
+    output:
+      price_usd: { path: price_usd, unit: US dollars }
+  STOCK_PRICE_US_EQUITY:
+    endpoint: /telegraph/stock-price
+    input:
+      ticker: { from: ticker }
+    output:
+      price_usd: { path: price_usd, unit: US dollars }
+  TVL_LOOKUP_GENERAL:
+    endpoint: /telegraph/tvl-lookup
+    input:
+      protocol: { from: protocol }
+    output:
+      protocol_or_chain: { path: protocol_or_chain }
+      tvl_usd: { path: tvl_usd, unit: USD }
