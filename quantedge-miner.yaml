@@ -1,0 +1,142 @@
+version: "1"
+kind: miner
+slug: quantedge-labs-multi
+protocol: generic
+name: QuantEdge Labs Multi-Domain Intelligence Miner
+description: Live zero-latency multi-domain provider serving SEC EDGAR & openFDA regulatory filings, equity/crypto fundamentals, DeFiLlama supply yields (bps), Cloudflare DoH email DNS security, and Open-Meteo real-time global temperatures.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/weather
+    external_path: /telegraph/weather
+    method: GET
+    description: Current air temperature in degrees Celsius for any city, place name, or lat,lon coordinates using Open-Meteo.
+    intents:
+      - WEATHER_CHECK_TEMPERATURE
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "City or place name, or latitude,longitude (e.g. Tokyo or 51.5074,-0.1278)."
+  - path: /telegraph/email-security
+    external_path: /telegraph/email-security
+    method: GET
+    description: Live DNS-over-HTTPS email security and MX/TXT/SPF/DMARC lookup returning RFC DNS status and lookup_ok boolean.
+    intents:
+      - EMAIL_SECURITY_GENERAL
+    params:
+      query:
+        required:
+          - name: domain
+            type: string
+            intents: ["*"]
+            description: "Email domain name (e.g. google.com)."
+          - name: record_type
+            type: string
+            intents: ["*"]
+            description: "DNS record type to query (e.g. MX, TXT, SPF, DMARC)."
+  - path: /telegraph/crypto-yield
+    external_path: /telegraph/crypto-yield
+    method: GET
+    description: Live DeFi protocol lending/supply APY in basis points (1% = 100 bps) from DeFiLlama yields matched by protocol, token symbol, and chain.
+    intents:
+      - CRYPTO_YIELD_RATE_GENERAL
+    params:
+      query:
+        required:
+          - name: project
+            type: string
+            intents: ["*"]
+            description: "DeFi lending protocol slug (e.g. aave-v3, compound-v3, morpho)."
+          - name: symbol
+            type: string
+            intents: ["*"]
+            description: "Pool token symbol (e.g. USDC, ETH, WBTC)."
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Blockchain name (e.g. Ethereum, Arbitrum, Base, Solana)."
+  - path: /telegraph/regulatory-filings
+    external_path: /telegraph/regulatory-filings
+    method: GET
+    description: Live SEC EDGAR issuer statutory filings (10-K, 10-Q, 8-K, Form 4) and openFDA enforcement recalls for an entity and period.
+    intents:
+      - REGULATORY_FILING_MONITOR_GENERAL
+    params:
+      query:
+        required:
+          - name: entity
+            type: string
+            intents: ["*"]
+            description: "Public company, ticker, or regulated product name (e.g. Apple Inc)."
+          - name: period
+            type: string
+            intents: ["*"]
+            description: "Time period to search (e.g. last 12 months, last 30 days, 2026)."
+  - path: /telegraph/financial-data
+    external_path: /telegraph/financial-data
+    method: GET
+    description: Live market capitalization (USD), 24h volume (USD), price, and key metrics for crypto assets (CoinGecko) and US equities (Yahoo Finance + SEC EDGAR shares).
+    intents:
+      - FINANCIAL_DATA_GENERAL
+    params:
+      query:
+        required:
+          - name: asset
+            type: string
+            intents: ["*"]
+            description: "Company name, stock ticker, or cryptocurrency name/symbol (e.g. Bitcoin, AAPL, Tesla)."
+semantics:
+  supported_intents:
+    - WEATHER_CHECK_TEMPERATURE
+    - EMAIL_SECURITY_GENERAL
+    - CRYPTO_YIELD_RATE_GENERAL
+    - REGULATORY_FILING_MONITOR_GENERAL
+    - FINANCIAL_DATA_GENERAL
+intent_mapping:
+  WEATHER_CHECK_TEMPERATURE:
+    endpoint: /telegraph/weather
+    input:
+      location: { from: location }
+    output:
+      temperature_c: { path: temperature_c, unit: Celsius }
+  EMAIL_SECURITY_GENERAL:
+    endpoint: /telegraph/email-security
+    input:
+      domain: { from: domain }
+      record_type: { from: record_type }
+    output:
+      lookup_ok: { path: dns_status_name }
+  CRYPTO_YIELD_RATE_GENERAL:
+    endpoint: /telegraph/crypto-yield
+    input:
+      project: { from: project }
+      symbol: { from: symbol }
+      chain: { from: chain }
+    output:
+      supply_apy: { path: supply_apy, unit: basis points }
+  REGULATORY_FILING_MONITOR_GENERAL:
+    endpoint: /telegraph/regulatory-filings
+    input:
+      entity: { from: entity }
+      period: { from: period }
+    output:
+      entity: { path: entity }
+      filing_count: { path: filing_count }
+      filings: { path: filings }
+      urls: { path: urls }
+  FINANCIAL_DATA_GENERAL:
+    endpoint: /telegraph/financial-data
+    input:
+      asset: { from: asset }
+    output:
+      asset: { path: asset }
+      market_cap_usd: { path: market_cap_usd, unit: USD }
+      volume_24h_usd: { path: volume_24h_usd, unit: USD }
+      metrics: { path: metrics }
+      as_of: { path: as_of }
