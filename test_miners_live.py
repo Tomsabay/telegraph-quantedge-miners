@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible live verification suite for all 7 isolated QuantEdge Telegraph V2 miners."""
+"""Reproducible live verification suite for all 11 isolated QuantEdge Telegraph V2 miners."""
 import json
 import urllib.request
 
@@ -14,6 +14,10 @@ YAMLS = [
     "quantedge-dns-doh.yaml",
     "quantedge-email-sec.yaml",
     "quantedge-cve-cvss.yaml",
+    "quantedge-fx-eur.yaml",
+    "quantedge-fx-cad.yaml",
+    "quantedge-fx-sek.yaml",
+    "quantedge-fx-convert.yaml",
 ]
 
 TESTS = [
@@ -24,11 +28,15 @@ TESTS = [
     ("DNS_RECORD_LOOKUP_GENERAL", "/telegraph/dns-lookup?name=stripe.com&record_type=MX", lambda d: d.get("has_record") is True and d.get("count", 0) >= 1 and bool(d.get("answer"))),
     ("EMAIL_SECURITY_GENERAL", "/telegraph/email-security?domain=stripe.com&record_type=SPF", lambda d: d.get("lookup_ok") is True and d.get("has_spf") is True and "v=spf1" in str(d.get("spf_record", ""))),
     ("CVE_LOOKUP_CVSS", "/telegraph/cve-lookup?cve_id=CVE-2024-3094", lambda d: d.get("found") is True and float(d.get("cvss_score", 0)) == 10.0),
+    ("FX_NOW_EUR", "/telegraph/fx-rate?currency=EUR", lambda d: 0.5 < float(d.get("rate", 0)) < 1.5),
+    ("FX_NOW_CAD", "/telegraph/fx-rate?currency=CAD", lambda d: 0.8 < float(d.get("rate", 0)) < 2.2),
+    ("FX_NOW_SEK", "/telegraph/fx-rate?currency=SEK", lambda d: 5.0 < float(d.get("rate", 0)) < 18.0),
+    ("CURRENCY_EXCHANGE_CONVERT", "/telegraph/fx-convert?from_currency=USD&to_currency=EUR&amount=100", lambda d: 50.0 < float(d.get("converted_amount", 0)) < 150.0),
 ]
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "QuantEdge-MinerTest/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "QuantEdge-MinerTest/1.1"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return r.status, r.read().decode("utf-8")
 
@@ -43,7 +51,7 @@ def main():
         code, body = fetch(f"{BASE}{path}")
         data = json.loads(body)
         assert code == 200 and check(data), f"Endpoint check failed for {intent}: {data}"
-        print(f"PASS LIVE {intent} -> {json.dumps(data)[:140]}")
+        print(f"PASS LIVE {intent} -> {json.dumps(data)[:130]}")
 
     print(f"\nALL {len(YAMLS)} YAMLs + {len(TESTS)} LIVE MINERS PASSED.")
 

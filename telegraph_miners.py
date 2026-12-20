@@ -693,3 +693,97 @@ def handle_tvl_lookup(protocol: str) -> dict:
         "source": "api.llama.fi",
         "as_of": now_iso,
     }
+
+
+_FX_CACHE: dict = {"ts": 0.0, "rates": {}, "source": ""}
+_FX_LOCK = threading.Lock()
+
+
+def _get_usd_fx_rates() -> tuple[dict[str, float], str]:
+    now = time.time()
+    if _FX_CACHE["rates"] and now - _FX_CACHE["ts"] < 120:
+        return _FX_CACHE["rates"], _FX_CACHE["source"]
+    with _FX_LOCK:
+        now = time.time()
+        if _FX_CACHE["rates"] and now - _FX_CACHE["ts"] < 120:
+            return _FX_CACHE["rates"], _FX_CACHE["source"]
+        # 1. Primary: open.er-api.com (updates 7 days/wk across 160+ ISO currencies)
+        try:
+            doc = _get_json("https://open.er-api.com/v6/latest/USD", timeout=10)
+            rates = doc.get("rates") if isinstance(doc, dict) else None
+            if isinstance(rates, dict) and "EUR" in rates and "CAD" in rates and "SEK" in rates:
+                clean = {str(k).upper(): float(v) for k, v in rates.items() if isinstance(v, (int, float)) and v > 0}
+                clean["USD"] = 1.0
+                _FX_CACHE["rates"] = clean
+                _FX_CACHE["source"] = "open.er-api.com"
+                _FX_CACHE["ts"] = time.time()
+                return clean, "open.er-api.com"
+        except Exception:
+            pass
+        # 2. Fallback: ECB Frankfurter API
+        doc2 = _get_json("https://api.frankfurter.dev/v1/latest?base=USD", timeout=10)
+        rates2 = doc2.get("rates") if isinstance(doc2, dict) else None
+        if isinstance(rates2, dict) and rates2:
+            clean2 = {str(k).upper(): float(v) for k, v in rates2.items() if isinstance(v, (int, float)) and v > 0}
+            clean2["USD"] = 1.0
+            _FX_CACHE["rates"] = clean2
+            _FX_CACHE["source"] = "api.frankfurter.dev"
+            _FX_CACHE["ts"] = time.time()
+            return clean2, "api.frankfurter.dev"
+        if _FX_CACHE["rates"]:
+            return _FX_CACHE["rates"], _FX_CACHE["source"]
+        raise RuntimeError("FX rate upstream unavailable")
+
+
+def _norm_ccy(raw: str, default: str = "EUR") -> str:
+    s = (raw or default).strip().upper()
+    if "/" in s:
+        parts = [p.strip() for p in s.split("/") if p.strip()]
+        non_usd = [p for p in parts if p != "USD"]
+        s = non_usd[0] if non_usd else parts[-1]
+    m = re.search(r"[A-Z]{3}", s)
+    return m.group(0) if m else default
+
+
+def handle_fx_rate(currency: str = "EUR") -> dict:
+    ccy = _norm_ccy(currency, "EUR")
+    rates, source = _get_usd_fx_rates()
+    if ccy not in rates:
+        raise ValueError(f"Unsupported ISO currency code: {currency}")
+    rate = float(rates[ccy])
+    return {
+        "base": "USD",
+        "currency": ccy,
+        "pair": f"USD/{ccy}",
+        "rate": round(rate, 6),
+        "inverse_rate": round(1.0 / rate, 6) if rate > 0 else None,
+        "source": source,
+        "as_of": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+
+
+def handle_fx_convert(from_currency: str = "USD", to_currency: str = "EUR", amount: float | str = 100.0) -> dict:
+    src = _norm_ccy(from_currency, "USD")
+    dst = _norm_ccy(to_currency, "EUR")
+    try:
+        amt = float(amount) if str(amount).strip() != "" else 100.0
+    except Exception:
+        amt = 100.0
+    if amt < 0:
+        raise ValueError("amount must be non-negative")
+    rates, source = _get_usd_fx_rates()
+    if src not in rates:
+        raise ValueError(f"Unsupported source currency: {from_currency}")
+    if dst not in rates:
+        raise ValueError(f"Unsupported target currency: {to_currency}")
+    unit_rate = float(rates[dst]) / float(rates[src])
+    converted = amt * unit_rate
+    return {
+        "from_currency": src,
+        "to_currency": dst,
+        "amount": round(amt, 4),
+        "rate": round(unit_rate, 6),
+        "converted_amount": round(converted, 4),
+        "source": source,
+        "as_of": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }

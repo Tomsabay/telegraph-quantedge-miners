@@ -1,0 +1,47 @@
+version: "1"
+kind: miner
+slug: quantedge-fx-convert
+protocol: generic
+name: QuantEdge Multi-Currency FX Conversion Oracle
+description: Deterministic live currency conversion across 160+ ISO 4217 currencies powered by ExchangeRate-API with ECB Frankfurter failover.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/fx-convert
+    external_path: /telegraph/fx-convert
+    method: GET
+    description: Convert a stated monetary amount from source ISO currency to target ISO currency at live mid-market FX rates.
+    intents:
+      - CURRENCY_EXCHANGE_CONVERT
+    params:
+      query:
+        required:
+          - name: from_currency
+            type: string
+            intents: ["*"]
+            description: "Source 3-letter ISO currency code (e.g. USD)."
+          - name: to_currency
+            type: string
+            intents: ["*"]
+            description: "Target 3-letter ISO currency code (e.g. EUR)."
+        optional:
+          - name: amount
+            type: number
+            intents: ["*"]
+            description: "Amount to convert in source currency (default 100)."
+semantics:
+  supported_intents:
+    - CURRENCY_EXCHANGE_CONVERT
+intent_mapping:
+  CURRENCY_EXCHANGE_CONVERT:
+    endpoint: /telegraph/fx-convert
+    input:
+      from_currency: { from: from_currency }
+      to_currency: { from: to_currency }
+      amount: { from: amount }
+    output:
+      converted_amount: { path: converted_amount }
+      rate: { path: rate }

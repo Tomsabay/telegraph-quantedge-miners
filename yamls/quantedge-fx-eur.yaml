@@ -1,0 +1,35 @@
+version: "1"
+kind: miner
+slug: quantedge-fx-eur
+protocol: generic
+name: QuantEdge USD/EUR Mid-Market FX Oracle
+description: Live institutional USD/EUR mid-market foreign exchange rate (EUR per 1 USD) powered by ExchangeRate-API with ECB Frankfurter failover.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/fx-rate
+    external_path: /telegraph/fx-rate
+    method: GET
+    description: Live mid-market USD/EUR exchange rate returning EUR per 1 USD.
+    intents:
+      - FX_NOW_EUR
+    params:
+      query:
+        required:
+          - name: currency
+            type: string
+            intents: ["*"]
+            description: "Currency code quoted per US dollar (EUR)."
+semantics:
+  supported_intents:
+    - FX_NOW_EUR
+intent_mapping:
+  FX_NOW_EUR:
+    endpoint: /telegraph/fx-rate
+    input:
+      currency: { from: currency }
+    output:
+      rate: { path: rate, unit: EUR per USD }

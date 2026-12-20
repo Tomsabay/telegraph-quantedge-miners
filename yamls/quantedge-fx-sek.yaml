@@ -1,0 +1,35 @@
+version: "1"
+kind: miner
+slug: quantedge-fx-sek
+protocol: generic
+name: QuantEdge USD/SEK Mid-Market FX Oracle
+description: Live institutional USD/SEK mid-market foreign exchange rate (SEK per 1 USD) powered by ExchangeRate-API with ECB Frankfurter failover.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/fx-rate
+    external_path: /telegraph/fx-rate
+    method: GET
+    description: Live mid-market USD/SEK exchange rate returning SEK per 1 USD.
+    intents:
+      - FX_NOW_SEK
+    params:
+      query:
+        required:
+          - name: currency
+            type: string
+            intents: ["*"]
+            description: "Currency code quoted per US dollar (SEK)."
+semantics:
+  supported_intents:
+    - FX_NOW_SEK
+intent_mapping:
+  FX_NOW_SEK:
+    endpoint: /telegraph/fx-rate
+    input:
+      currency: { from: currency }
+    output:
+      rate: { path: rate, unit: SEK per USD }
