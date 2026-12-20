@@ -787,3 +787,172 @@ def handle_fx_convert(from_currency: str = "USD", to_currency: str = "EUR", amou
         "source": source,
         "as_of": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
+
+
+_WMO_CODES = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Depositing rime fog",
+    51: "Light drizzle",
+    53: "Moderate drizzle",
+    55: "Dense drizzle",
+    61: "Slight rain",
+    63: "Moderate rain",
+    65: "Heavy rain",
+    71: "Slight snow",
+    73: "Moderate snow",
+    75: "Heavy snow",
+    80: "Slight rain showers",
+    81: "Moderate rain showers",
+    82: "Violent rain showers",
+    95: "Thunderstorm",
+    96: "Thunderstorm with slight hail",
+    99: "Thunderstorm with heavy hail",
+}
+
+_GAS_RPCS = {
+    "ethereum": ("https://ethereum-rpc.publicnode.com", "ETH"),
+    "base": ("https://mainnet.base.org", "ETH"),
+    "arbitrum": ("https://arb1.arbitrum.io/rpc", "ETH"),
+    "optimism": ("https://mainnet.optimism.io", "ETH"),
+    "polygon": ("https://polygon-bor-rpc.publicnode.com", "POL"),
+    "bsc": ("https://bsc-rpc.publicnode.com", "BNB"),
+    "avalanche": ("https://avalanche-c-chain-rpc.publicnode.com", "AVAX"),
+}
+
+
+def handle_ip_geolocation(ip: str) -> dict:
+    raw = (ip or "8.8.8.8").strip()
+    m = re.search(r"(?:\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F:]{4,}", raw)
+    target = m.group(0) if m else raw
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    # Primary: ipwho.is (HTTPS, zero API key)
+    try:
+        doc = _get_json(f"https://ipwho.is/{urllib.parse.quote(target)}", timeout=10)
+        if isinstance(doc, dict) and doc.get("success") is True:
+            conn = doc.get("connection") or {}
+            isp = conn.get("isp") or conn.get("org") or (f"AS{conn.get('asn')}" if conn.get("asn") else "Unknown")
+            return {
+                "ip": doc.get("ip") or target,
+                "country": doc.get("country") or "",
+                "city": doc.get("city") or "",
+                "region": doc.get("region") or "",
+                "latitude": round(float(doc.get("latitude") or 0.0), 4),
+                "longitude": round(float(doc.get("longitude") or 0.0), 4),
+                "isp": str(isp),
+                "source": "ipwho.is",
+                "as_of": now_iso,
+            }
+    except Exception:
+        pass
+    # Fallback: ip-api.com
+    doc2 = _get_json(f"http://ip-api.com/json/{urllib.parse.quote(target)}", timeout=10)
+    if not isinstance(doc2, dict) or doc2.get("status") != "success":
+        raise ValueError(f"Could not geolocate IP: {target}")
+    return {
+        "ip": doc2.get("query") or target,
+        "country": doc2.get("country") or "",
+        "city": doc2.get("city") or "",
+        "region": doc2.get("regionName") or "",
+        "latitude": round(float(doc2.get("lat") or 0.0), 4),
+        "longitude": round(float(doc2.get("lon") or 0.0), 4),
+        "isp": str(doc2.get("isp") or doc2.get("org") or "Unknown"),
+        "source": "ip-api.com",
+        "as_of": now_iso,
+    }
+
+
+def handle_gas_price(chain: str = "ethereum") -> dict:
+    raw = (chain or "ethereum").strip().lower()
+    norm = _CHAIN_ALIASES.get(raw, raw)
+    if norm not in _GAS_RPCS:
+        for k in _GAS_RPCS:
+            if k in norm:
+                norm = k
+                break
+    if norm not in _GAS_RPCS:
+        norm = "ethereum"
+    rpc_url, native_sym = _GAS_RPCS[norm]
+    payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_gasPrice", "params": []}).encode("utf-8")
+    req = urllib.request.Request(rpc_url, data=payload, headers={"Content-Type": "application/json", "User-Agent": UA}, method="POST")
+    with urllib.request.urlopen(req, context=CTX, timeout=10) as r:
+        doc = json.loads(r.read().decode("utf-8"))
+    wei = int(doc["result"], 16)
+    gwei = wei / 1e9
+    native_usd = 0.0
+    try:
+        cp = handle_crypto_price(native_sym if native_sym != "POL" else "MATIC")
+        native_usd = float(cp.get("price_usd") or 0.0)
+    except Exception:
+        native_usd = 1500.0 if native_sym == "ETH" else 1.0
+    transfer_fee_usd = (21000.0 * wei / 1e18) * native_usd
+    return {
+        "chain": norm,
+        "gas_price_gwei": round(gwei, 6),
+        "gas_price_wei": wei,
+        "native_token": native_sym,
+        "native_price_usd": round(native_usd, 4),
+        "transfer_fee_usd": round(transfer_fee_usd, 6),
+        "source": rpc_url,
+        "as_of": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+
+
+def handle_weather_forecast(location: str = "London", window_hours: int | str = 24) -> dict:
+    loc = (location or "London").strip()
+    try:
+        hrs = max(6, min(int(float(window_hours or 24)), 168))
+    except Exception:
+        hrs = 24
+    lat = lon = None
+    resolved_name = loc
+    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$", loc)
+    if m:
+        lat, lon = float(m.group(1)), float(m.group(2))
+        resolved_name = f"{lat:.4f},{lon:.4f}"
+    else:
+        candidates = [loc]
+        if "," in loc:
+            candidates.append(loc.split(",")[0].strip())
+        for q in candidates:
+            if not q:
+                continue
+            geo = _get_json(f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(q)}&count=3&language=en&format=json", timeout=10)
+            res = geo.get("results") or []
+            if res:
+                best = res[0]
+                lat, lon = float(best["latitude"]), float(best["longitude"])
+                resolved_name = ", ".join(p for p in (best.get("name"), best.get("admin1"), best.get("country")) if p)
+                break
+    if lat is None or lon is None:
+        raise ValueError(f"Could not geocode location: {loc}")
+    days = max(1, min(7, (hrs + 23) // 24 + 1))
+    wx = _get_json(
+        f"https://api.open-meteo.com/v1/forecast?latitude={lat:.4f}&longitude={lon:.4f}"
+        f"&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m&forecast_days={days}&temperature_unit=celsius",
+        timeout=12,
+    )
+    hourly = wx.get("hourly") or {}
+    temps = [float(x) for x in (hourly.get("temperature_2m") or [])[:hrs] if x is not None]
+    probs = [float(x) for x in (hourly.get("precipitation_probability") or [])[:hrs] if x is not None]
+    codes = [int(x) for x in (hourly.get("weather_code") or [])[:hrs] if x is not None]
+    winds = [float(x) for x in (hourly.get("wind_speed_10m") or [])[:hrs] if x is not None]
+    if not temps:
+        raise RuntimeError("No hourly forecast data returned")
+    # Pick worst/representative weather code in window
+    dom_code = max(codes) if codes else 0
+    cond = _WMO_CODES.get(dom_code, "Variable clouds and precipitation")
+    return {
+        "location": resolved_name,
+        "when": f"next {hrs} hours",
+        "temp_max_c": round(max(temps), 1),
+        "temp_min_c": round(min(temps), 1),
+        "precipitation_probability_pct": round(max(probs) if probs else 0.0, 1),
+        "max_wind_kmh": round(max(winds) if winds else 0.0, 1),
+        "condition": cond,
+        "source": "open-meteo.com",
+        "as_of": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }

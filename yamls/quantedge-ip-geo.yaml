@@ -1,0 +1,40 @@
+version: "1"
+kind: miner
+slug: quantedge-ip-geo
+protocol: generic
+name: QuantEdge IP Geolocation & ASN Resolver
+description: Deterministic live IP geolocation returning country, city, latitude, longitude, and ISP/ASN operator via ipwho.is with ip-api.com failover.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/ip-geo
+    external_path: /telegraph/ip-geo
+    method: GET
+    description: Resolve an IPv4 or IPv6 address to country, city, coordinates, and ISP/ASN operator.
+    intents:
+      - IP_GEOLOCATION_GENERAL
+    params:
+      query:
+        required:
+          - name: ip
+            type: string
+            intents: ["*"]
+            description: "IPv4 or IPv6 address (e.g. 8.8.8.8, 1.1.1.1)."
+semantics:
+  supported_intents:
+    - IP_GEOLOCATION_GENERAL
+intent_mapping:
+  IP_GEOLOCATION_GENERAL:
+    endpoint: /telegraph/ip-geo
+    input:
+      ip: { from: ip }
+    output:
+      ip: { path: ip }
+      country: { path: country }
+      city: { path: city }
+      latitude: { path: latitude, unit: degrees }
+      longitude: { path: longitude, unit: degrees }
+      isp: { path: isp }

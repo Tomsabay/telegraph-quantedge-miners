@@ -1,0 +1,38 @@
+version: "1"
+kind: miner
+slug: quantedge-gas-price
+protocol: generic
+name: QuantEdge Live Multi-Chain EVM Gas Price Oracle
+description: Direct JSON-RPC eth_gasPrice oracle for Ethereum, Base, Arbitrum, Optimism, Polygon, BSC, and Avalanche returning exact gwei and 21,000-gas transfer fee in USD.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/gas-price
+    external_path: /telegraph/gas-price
+    method: GET
+    description: Live EVM blockchain gas price in gwei and standard 21,000-gas transfer fee in USD.
+    intents:
+      - GAS_PRICE_GENERAL
+    params:
+      query:
+        required:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Blockchain network name (ethereum, base, arbitrum, optimism, polygon, bsc, avalanche)."
+semantics:
+  supported_intents:
+    - GAS_PRICE_GENERAL
+intent_mapping:
+  GAS_PRICE_GENERAL:
+    endpoint: /telegraph/gas-price
+    input:
+      chain: { from: chain }
+    output:
+      chain: { path: chain }
+      gas_price_gwei: { path: gas_price_gwei, unit: gwei }
+      transfer_fee_usd: { path: transfer_fee_usd, unit: USD }
+      as_of: { path: as_of }

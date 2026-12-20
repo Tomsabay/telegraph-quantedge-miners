@@ -2,7 +2,7 @@
 
 Open-source, zero-dependency Python 3 Telegraph V2 Miner services and verified evaluation pool datasets built for **Telegraph Season II · Part 2** (`17 Dec 2026 – 1 Jan 2027, 23:59 UTC`), supporting **Mission #268 (Science & Engineering)** and **Mission #266 (Business & Commerce)**.
 
-## 11 Isolated Single-Intent Production Miners (`Base URL: https://stylefuse.top/x402`)
+## 14 Isolated Single-Intent Production Miners (`Base URL: https://stylefuse.top/x402`)
 
 Each miner isolates a single deterministic or hardened capability so upstream variance on one data source never affects another service's availability or validation SLA:
 
@@ -19,6 +19,9 @@ Each miner isolates a single deterministic or hardened capability so upstream va
 | 9 | `quantedge-dns-doh` | `DNS_RECORD_LOOKUP_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-dns-doh.yaml` | Google DoH (`dns.google`) with Cloudflare DoH failover returning full `values`, `records`, `count`, `answer` |
 | 10 | `quantedge-email-sec` | `EMAIL_SECURITY_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-email-sec.yaml` | Cloudflare DoH parsed SPF (`v=spf1`), DMARC (`v=DMARC1`), MX & TXT records with RFC DNS status |
 | 11 | `quantedge-cve-cvss` | `CVE_LOOKUP_CVSS` | `hybrid` | `https://stylefuse.top/telegraph/quantedge-cve-cvss.yaml` | Official NIST NVD v2.0 + MITRE CVE Services v5 (`cveawg.mitre.org`) + in-memory cache |
+| 12 | `quantedge-ip-geo` | `IP_GEOLOCATION_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-ip-geo.yaml` | Live `ipwho.is` + `ip-api.com` failover returning country, city, coordinates, ISP/ASN |
+| 13 | `quantedge-gas-price` | `GAS_PRICE_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-gas-price.yaml` | Direct JSON-RPC `eth_gasPrice` across 7 EVM chains + 21,000-gas USD transfer fee |
+| 14 | `quantedge-weather-forecast` | `WEATHER_FORECAST_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-weather-forecast.yaml` | Open-Meteo hourly high/low Celsius, precipitation probability, wind, and WMO condition |
 
 ## One-Command Reproducible Verification
 
