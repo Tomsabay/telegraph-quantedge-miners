@@ -1,34 +1,45 @@
-# QuantEdge Labs — Telegraph Protocol Multi-Domain Intelligence Miners
+# QuantEdge Labs — Telegraph Protocol Season II Part 2 Miners & Eval Datasets
 
-Open-source, zero-dependency Python 3 Telegraph V2 Miner provider (`slug: quantedge-labs-multi`) serving **5 canonical intents** across Institutional Markets, Legal/Regulatory Compliance, DeFi Yields, Email Security, and Global Weather with deterministic `intent_mapping` paths.
+Open-source, zero-dependency Python 3 Telegraph V2 Miner services and verified evaluation pool datasets built for **Telegraph Season II · Part 2** (`17 Dec 2026 – 1 Jan 2027, 23:59 UTC`), supporting **Mission #268 (Science & Engineering)** and **Mission #266 (Business & Commerce)**.
 
-## Live Endpoints & YAML Descriptor
-- **Hosted Telegraph V2 YAML**: https://stylefuse.top/telegraph/quantedge-miner.yaml
-- **Base URL**: `https://stylefuse.top/x402`
-- **All 5 Canonical Intents (Validated HTTP 200 on Anjoman)**:
-  1. `WEATHER_CHECK_TEMPERATURE` — `GET /telegraph/weather?location=London` (Open-Meteo live geocoding + current `°C`)
-  2. `EMAIL_SECURITY_GENERAL` — `GET /telegraph/email-security?domain=google.com&record_type=MX` (Cloudflare DoH RFC DNS status + `lookup_ok` + SPF/DMARC)
-  3. `CRYPTO_YIELD_RATE_GENERAL` — `GET /telegraph/crypto-yield?project=aave-v3&symbol=USDC&chain=Ethereum` (DeFiLlama live pools -> exact `supply_apy` in basis points)
-  4. `REGULATORY_FILING_MONITOR_GENERAL` — `GET /telegraph/regulatory-filings?entity=Apple%20Inc&period=last%2012%20months` (SEC EDGAR CIK submissions + EFTS + openFDA enforcement recalls)
-  5. `FINANCIAL_DATA_GENERAL` — `GET /telegraph/financial-data?asset=AAPL` (CoinGecko native crypto + Yahoo Finance live price + SEC EDGAR XBRL shares outstanding -> live `market_cap_usd`)
+## 7 Isolated Single-Intent Production Miners (`Base URL: https://stylefuse.top/x402`)
 
-## Reproducible Verification
+Each miner isolates a single deterministic capability so upstream variance on one data source never affects another service's availability or validation SLA:
+
+| # | Slug | Canonical Intent | Hosted YAML Descriptor | Data Source & Verification |
+|---|---|---|---|---|
+| 1 | `quantedge-ssl-cert` | `SSL_VERIFICATION_CERT` | `https://stylefuse.top/telegraph/quantedge-ssl-cert.yaml` | Direct Python `ssl` TLS handshake (chain trust, issuer, TLS version, expiry days) |
+| 2 | `quantedge-crypto-usd` | `CRYPTO_PRICE_USD` | `https://stylefuse.top/telegraph/quantedge-crypto-usd.yaml` | Hyperliquid live mids + CoinGecko fallback |
+| 3 | `quantedge-weather-temp` | `WEATHER_CHECK_TEMPERATURE` | `https://stylefuse.top/telegraph/quantedge-weather-temp.yaml` | Open-Meteo geocoding + real-time Celsius air temperature, humidity, wind |
+| 4 | `quantedge-us-equity` | `STOCK_PRICE_US_EQUITY` | `https://stylefuse.top/telegraph/quantedge-us-equity.yaml` | Yahoo Finance live NYSE/NASDAQ quote |
+| 5 | `quantedge-dns-doh` | `DNS_RECORD_LOOKUP_GENERAL` | `https://stylefuse.top/telegraph/quantedge-dns-doh.yaml` | Google DoH (`dns.google`) with Cloudflare DoH failover returning full `values`, `records`, `count`, `answer` |
+| 6 | `quantedge-email-sec` | `EMAIL_SECURITY_GENERAL` | `https://stylefuse.top/telegraph/quantedge-email-sec.yaml` | Cloudflare DoH parsed SPF (`v=spf1`), DMARC (`v=DMARC1`), MX & TXT records with RFC DNS status |
+| 7 | `quantedge-cve-cvss` | `CVE_LOOKUP_CVSS` | `https://stylefuse.top/telegraph/quantedge-cve-cvss.yaml` | Official NIST NVD v2.0 + MITRE CVE Services v5 (`cveawg.mitre.org`) + in-memory cache |
+
+## One-Command Reproducible Verification
+
 ```bash
-curl -sS "https://stylefuse.top/x402/telegraph/weather?location=Tokyo"
-curl -sS "https://stylefuse.top/x402/telegraph/email-security?domain=google.com&record_type=MX"
-curl -sS "https://stylefuse.top/x402/telegraph/crypto-yield?project=aave-v3&symbol=USDC&chain=Ethereum"
-curl -sS "https://stylefuse.top/x402/telegraph/regulatory-filings?entity=Apple%20Inc&period=last%2012%20months"
-curl -sS "https://stylefuse.top/x402/telegraph/financial-data?asset=AAPL"
+python3 test_miners_live.py
 ```
 
-## Companion QuantEdge Labs Services
-- Official MCP Registry (`top.stylefuse/quantedge-labs`): `POST https://stylefuse.top/x402/mcp`
-- Live Free Terminals: [Polymarket Arb](https://stylefuse.top/quant-arb/) · [Perp Funding](https://stylefuse.top/funding/) · [SEC Form 4 Insiders](https://stylefuse.top/insiders/) · [Grants & FDA](https://stylefuse.top/grants/) · [Website Auditor](https://stylefuse.top/audit/)
+Or query any endpoint directly:
 
+```bash
+curl -sS "https://stylefuse.top/x402/telegraph/ssl-check?host=google.com"
+curl -sS "https://stylefuse.top/x402/telegraph/crypto-price?symbol=BTC"
+curl -sS "https://stylefuse.top/x402/telegraph/weather?location=Tokyo"
+curl -sS "https://stylefuse.top/x402/telegraph/stock-price?ticker=AAPL"
+curl -sS "https://stylefuse.top/x402/telegraph/dns-lookup?name=stripe.com&record_type=MX"
+curl -sS "https://stylefuse.top/x402/telegraph/email-security?domain=stripe.com&record_type=SPF"
+curl -sS "https://stylefuse.top/x402/telegraph/cve-lookup?cve_id=CVE-2024-3094"
+```
 
-## Miner #2 (`slug: quantedge-labs-markets`) — Real-Time Markets & DeFi TVL
-- **Hosted Telegraph V2 YAML**: https://stylefuse.top/telegraph/quantedge-markets-miner.yaml
-- **3 Canonical Intents**:
-  1. `CRYPTO_PRICE_USD` — `GET /telegraph/crypto-price?symbol=BTC` (Hyperliquid live mids + CoinGecko fallback)
-  2. `STOCK_PRICE_US_EQUITY` — `GET /telegraph/stock-price?ticker=AAPL` (Yahoo Finance live market feed)
-  3. `TVL_LOOKUP_GENERAL` — `GET /telegraph/tvl-lookup?protocol=Aave` (DeFiLlama live protocol & chain TVL)
+## Companion Telegraph Season II Part 2 Repositories
+
+- **Track 2 — 11 LoRA-v2 Evaluator Adapters**: `https://github.com/Tomsabay/telegraph-quantedge-evaluators`
+- **Track 3 — Verified Eval Pool Datasets**: included in this repo (`telegraph_eval_security_review_v2.jsonl`, `telegraph_eval_financial_xbrl.jsonl`) and submitted to Anjoman Eval Material (230 live eligible rows).
+- **MCP Verification Evidence**: see `mcp_evidence/` (redacted JSON-RPC traces & escrow accounting from `@telegraphprotocol/telegraph-protocol-mcp`).
+
+## License
+
+MIT — QuantEdge Labs (`Tomsabay`, `hieuhaquoc1@gmail.com`).

@@ -19,10 +19,13 @@ import time
 import urllib.parse
 import urllib.request
 
+import threading
+
 CTX = ssl.create_default_context()
-UA = "QuantEdgeLabs-TelegraphMiner/1.0 (zhaoshaofeng892@gmail.com)"
+UA = "QuantEdgeLabs-TelegraphMiner/1.2 (hieuhaquoc1@gmail.com)"
 
 _POOLS_CACHE: dict = {"ts": 0.0, "data": []}
+_POOLS_LOCK = threading.Lock()
 _DNS_STATUS_NAMES = {
     0: "NOERROR",
     1: "FORMERR",
@@ -44,6 +47,17 @@ _CHAIN_ALIASES = {
     "bnb": "bsc",
     "binance": "bsc",
     "binance smart chain": "bsc",
+    "xrp ledger": "xrpl",
+    "xrp": "xrpl",
+    "ripple": "xrpl",
+}
+_PROJ_ALIASES = {
+    "meth": "meth-protocol",
+    "mantle-staked-eth": "meth-protocol",
+    "lido": "lido",
+    "aave": "aave-v3",
+    "compound": "compound-v3",
+    "morpho": "morpho-blue",
 }
 
 
@@ -143,6 +157,10 @@ def handle_email_security(domain: str, record_type: str = "MX") -> dict:
     status_name = _DNS_STATUS_NAMES.get(status, str(status))
     answers = data.get("Answer") or []
     records = [str(a.get("data", "")).strip('"') for a in answers if a.get("data")]
+    spf_record = next((r for r in records if "v=spf1" in r.lower()), None)
+    dmarc_record = next((r for r in records if "v=dmarc1" in r.lower()), None)
+    filtered = [spf_record] if (rtype == "SPF" and spf_record) else [dmarc_record] if (rtype == "DMARC" and dmarc_record) else records[:20]
+    answer_txt = "; ".join(filtered[:10]) if filtered else f"{status_name} (0 records)"
     return {
         "domain": dom,
         "query_name": query_name,
@@ -153,8 +171,11 @@ def handle_email_security(domain: str, record_type: str = "MX") -> dict:
         "lookup_ok": (status == 0),
         "record_count": len(records),
         "records": records[:20],
-        "has_spf": any("v=spf1" in r.lower() for r in records),
-        "has_dmarc": any("v=dmarc1" in r.lower() for r in records),
+        "spf_record": spf_record,
+        "dmarc_record": dmarc_record,
+        "has_spf": spf_record is not None,
+        "has_dmarc": dmarc_record is not None,
+        "answer": answer_txt,
         "source": "cloudflare-dns.com",
         "as_of": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
@@ -162,30 +183,47 @@ def handle_email_security(domain: str, record_type: str = "MX") -> dict:
 
 def _get_defillama_pools() -> list[dict]:
     now = time.time()
-    if _POOLS_CACHE["data"] and now - _POOLS_CACHE["ts"] < 600:
+    if _POOLS_CACHE["data"] and now - _POOLS_CACHE["ts"] < 900:
         return _POOLS_CACHE["data"]
-    raw = _get_json("https://yields.llama.fi/pools", timeout=25)
-    pools = raw.get("data") or []
-    _POOLS_CACHE["data"] = pools
-    _POOLS_CACHE["ts"] = now
-    return pools
+    with _POOLS_LOCK:
+        now = time.time()
+        if _POOLS_CACHE["data"] and now - _POOLS_CACHE["ts"] < 900:
+            return _POOLS_CACHE["data"]
+        try:
+            out = subprocess.check_output(
+                ["curl", "-sSL", "--compressed", "--max-time", "30", "-H", f"User-Agent: {UA}", "https://yields.llama.fi/pools"],
+                timeout=35,
+            )
+            raw = json.loads(out.decode("utf-8"))
+        except Exception:
+            if _POOLS_CACHE["data"]:
+                return _POOLS_CACHE["data"]
+            raw = _get_json("https://yields.llama.fi/pools", timeout=30)
+        pools = raw.get("data") or []
+        if pools:
+            _POOLS_CACHE["data"] = pools
+            _POOLS_CACHE["ts"] = time.time()
+        return _POOLS_CACHE["data"]
 
 
 def handle_crypto_yield(project: str, symbol: str, chain: str) -> dict:
-    proj_q = re.sub(r"[^a-z0-9]+", "-", (project or "").strip().lower()).strip("-")
+    proj_raw = re.sub(r"[^a-z0-9]+", "-", (project or "").strip().lower()).strip("-")
+    proj_q = _PROJ_ALIASES.get(proj_raw, proj_raw)
     sym_q = (symbol or "").strip().upper()
     ch_raw = (chain or "").strip().lower()
     ch_q = _CHAIN_ALIASES.get(ch_raw, ch_raw)
 
     pools = _get_defillama_pools()
 
-    def _score_match(p: dict) -> tuple[int, float] | None:
+    def _score_match(p: dict, require_proj: bool = True, require_chain: bool = True) -> tuple[int, float] | None:
         pp = str(p.get("project") or "").lower()
         pc = str(p.get("chain") or "").lower()
         ps = str(p.get("symbol") or "").upper()
-        if proj_q and proj_q != pp and proj_q not in pp and pp not in proj_q:
+        proj_hit = (not proj_q) or (proj_q == pp or proj_q in pp or pp in proj_q or (proj_raw and (proj_raw == pp or proj_raw in pp)))
+        if require_proj and not proj_hit:
             return None
-        if ch_q and ch_q != pc and ch_q not in pc:
+        chain_hit = (not ch_q) or (ch_q == pc or ch_q in pc or pc in ch_q)
+        if require_chain and not chain_hit:
             return None
         if sym_q:
             tokens = re.split(r"[-/+_\s]+", ps)
@@ -199,15 +237,19 @@ def handle_crypto_yield(project: str, symbol: str, chain: str) -> dict:
                 return None
         else:
             sym_tier = 1
-        proj_exact = 2 if pp == proj_q else 1
+        proj_exact = 3 if (pp == proj_q or pp == proj_raw) else (2 if proj_hit else 0)
+        chain_bonus = 2 if chain_hit else 0
         tvl = float(p.get("tvlUsd") or 0.0)
-        return (proj_exact * 10 + sym_tier, tvl)
+        return (proj_exact * 10 + chain_bonus * 5 + sym_tier, tvl)
 
     ranked = []
-    for p in pools:
-        sc = _score_match(p)
-        if sc is not None:
-            ranked.append((sc, p))
+    for req_p, req_c in ((True, True), (True, False), (False, True), (False, False)):
+        for p in pools:
+            sc = _score_match(p, require_proj=req_p, require_chain=req_c)
+            if sc is not None:
+                ranked.append((sc, p))
+        if ranked:
+            break
     if not ranked:
         raise ValueError(f"No matching DeFi yield pool found for project={project} symbol={symbol} chain={chain}")
 
@@ -410,101 +452,111 @@ def handle_financial_data(asset: str) -> dict:
         raise ValueError("Provide an asset name or ticker")
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
 
+    # Extract parenthetical ticker and base name if formatted like "Apple Inc. (AAPL)" or "Filecoin (FIL)"
+    paren_m = re.search(r"\(([A-Za-z0-9.\-]{1,10})\)", q)
+    paren_ticker = paren_m.group(1).strip() if paren_m else ""
+    base_name = re.sub(r"\s*\([^)]*\)\s*", " ", q).strip()
+    search_terms = []
+    for cand in (paren_ticker, base_name, q):
+        if cand and cand not in search_terms:
+            search_terms.append(cand)
+    match_lowers = {t.lower() for t in search_terms}
+
     # 1. Try CoinGecko for real top-300 native crypto assets (exclude wrapped/tokenized stocks!)
-    try:
-        srch = _get_json(f"https://api.coingecko.com/api/v3/search?query={urllib.parse.quote(q)}", timeout=12)
-        coins = srch.get("coins") or []
-        ql = q.lower()
-        def _is_native_crypto(c: dict) -> bool:
-            nm = str(c.get("name") or "").lower()
-            if any(bad in nm for bad in ("tokenized", "xstock", "robinhood token", "ondo ", "wrapped ")):
-                return False
-            rk = c.get("market_cap_rank")
-            if rk is None or int(rk) > 300:
-                return False
-            return str(c.get("symbol", "")).lower() == ql or nm == ql or str(c.get("id", "")).lower() == ql
-        exact = [c for c in coins if _is_native_crypto(c)]
-        chosen = exact[0] if exact else None
-        if chosen:
-            cid = chosen["id"]
-            mkts = _get_json(f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={urllib.parse.quote(cid)}", timeout=12)
-            if mkts and isinstance(mkts, list):
-                m = mkts[0]
-                mcap = float(m.get("market_cap") or 0.0)
-                vol = float(m.get("total_volume") or 0.0)
-                px = float(m.get("current_price") or 0.0)
-                chg = float(m.get("price_change_percentage_24h") or 0.0)
-                circ = float(m.get("circulating_supply") or 0.0)
-                return {
-                    "asset": f"{m.get('name')} ({str(m.get('symbol','')).upper()})",
-                    "asset_type": "crypto",
-                    "market_cap_usd": round(mcap, 2),
-                    "volume_24h_usd": round(vol, 2),
-                    "price_usd": px,
-                    "metrics": f"Price ${px:,.4f}; 24h change {chg:+.2f}%; circulating supply {circ:,.0f}; rank #{m.get('market_cap_rank')}",
-                    "as_of": str(m.get("last_updated") or now_iso),
-                    "source": "coingecko.com",
-                }
-    except Exception:
-        pass
+    for sq in search_terms:
+        try:
+            srch = _get_json(f"https://api.coingecko.com/api/v3/search?query={urllib.parse.quote(sq)}", timeout=12)
+            coins = srch.get("coins") or []
+            def _is_native_crypto(c: dict) -> bool:
+                nm = str(c.get("name") or "").lower()
+                if any(bad in nm for bad in ("tokenized", "xstock", "robinhood token", "ondo ", "wrapped ")):
+                    return False
+                rk = c.get("market_cap_rank")
+                if rk is None or int(rk) > 300:
+                    return False
+                return str(c.get("symbol", "")).lower() in match_lowers or nm in match_lowers or str(c.get("id", "")).lower() in match_lowers
+            exact = [c for c in coins if _is_native_crypto(c)]
+            chosen = exact[0] if exact else None
+            if chosen:
+                cid = chosen["id"]
+                mkts = _get_json(f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={urllib.parse.quote(cid)}", timeout=12)
+                if mkts and isinstance(mkts, list):
+                    m = mkts[0]
+                    mcap = float(m.get("market_cap") or 0.0)
+                    vol = float(m.get("total_volume") or 0.0)
+                    px = float(m.get("current_price") or 0.0)
+                    chg = float(m.get("price_change_percentage_24h") or 0.0)
+                    circ = float(m.get("circulating_supply") or 0.0)
+                    return {
+                        "asset": f"{m.get('name')} ({str(m.get('symbol','')).upper()})",
+                        "asset_type": "crypto",
+                        "market_cap_usd": round(mcap, 2),
+                        "volume_24h_usd": round(vol, 2),
+                        "price_usd": px,
+                        "metrics": f"Price ${px:,.4f}; 24h change {chg:+.2f}%; circulating supply {circ:,.0f}; rank #{m.get('market_cap_rank')}",
+                        "as_of": str(m.get("last_updated") or now_iso),
+                        "source": "coingecko.com",
+                    }
+        except Exception:
+            continue
 
     # 2. Try Yahoo Finance + SEC EDGAR shares outstanding for US equities/ETFs
-    try:
-        ys = _get_json(
-            f"https://query1.finance.yahoo.com/v1/finance/search?q={urllib.parse.quote(q)}&quotesCount=5&newsCount=0",
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=12,
-        )
-        quotes = [x for x in (ys.get("quotes") or []) if x.get("symbol") and x.get("quoteType") in ("EQUITY", "ETF", "INDEX", "CRYPTOCURRENCY")]
-        if not quotes:
-            quotes = [x for x in (ys.get("quotes") or []) if x.get("symbol")]
-        if quotes:
-            sym = quotes[0]["symbol"]
-            longname = quotes[0].get("longname") or quotes[0].get("shortname") or sym
-            ch = _get_json(
-                f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?interval=1d&range=5d",
+    for sq in search_terms:
+        try:
+            ys = _get_json(
+                f"https://query1.finance.yahoo.com/v1/finance/search?q={urllib.parse.quote(sq)}&quotesCount=5&newsCount=0",
                 headers={"User-Agent": "Mozilla/5.0"},
                 timeout=12,
             )
-            meta = ((ch.get("chart") or {}).get("result") or [{}])[0].get("meta") or {}
-            px = float(meta.get("regularMarketPrice") or 0.0)
-            vol_sh = float(meta.get("regularMarketVolume") or 0.0)
-            vol_usd = round(vol_sh * px, 2)
-            mcap = 0.0
-            # Compute live market cap from official SEC EDGAR EntityCommonStockSharesOutstanding * live Yahoo price!
-            cik = None
-            try:
-                cik = _resolve_sec_cik(sym) or _resolve_sec_cik(longname)
-            except Exception:
+            quotes = [x for x in (ys.get("quotes") or []) if x.get("symbol") and x.get("quoteType") in ("EQUITY", "ETF", "INDEX", "CRYPTOCURRENCY")]
+            if not quotes:
+                quotes = [x for x in (ys.get("quotes") or []) if x.get("symbol")]
+            if quotes:
+                sym = quotes[0]["symbol"]
+                longname = quotes[0].get("longname") or quotes[0].get("shortname") or sym
+                ch = _get_json(
+                    f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?interval=1d&range=5d",
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    timeout=12,
+                )
+                meta = ((ch.get("chart") or {}).get("result") or [{}])[0].get("meta") or {}
+                px = float(meta.get("regularMarketPrice") or 0.0)
+                vol_sh = float(meta.get("regularMarketVolume") or 0.0)
+                vol_usd = round(vol_sh * px, 2)
+                mcap = 0.0
                 cik = None
-            if cik and px > 0:
                 try:
-                    cf = _get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", timeout=15)
-                    facts = cf.get("facts") or {}
-                    shares = None
-                    for ns, tag in (("dei", "EntityCommonStockSharesOutstanding"), ("us-gaap", "CommonStockSharesOutstanding")):
-                        units = (((facts.get(ns) or {}).get(tag) or {}).get("units") or {}).get("shares") or []
-                        if units:
-                            units_sorted = sorted(units, key=lambda u: str(u.get("end") or ""), reverse=True)
-                            shares = float(units_sorted[0].get("val") or 0.0)
-                            if shares > 0:
-                                break
-                    if shares:
-                        mcap = round(shares * px, 2)
+                    cik = _resolve_sec_cik(sym) or _resolve_sec_cik(longname)
                 except Exception:
-                    pass
-            return {
-                "asset": f"{longname} ({sym})",
-                "asset_type": "equity",
-                "market_cap_usd": mcap,
-                "volume_24h_usd": vol_usd,
-                "price_usd": px,
-                "metrics": f"Price ${px:,.2f} ({meta.get('currency','USD')}); 24h volume {vol_sh:,.0f} shares; exchange {meta.get('exchangeName')}",
-                "as_of": now_iso,
-                "source": "finance.yahoo.com + sec.gov",
-            }
-    except Exception:
-        pass
+                    cik = None
+                if cik and px > 0:
+                    try:
+                        cf = _get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", timeout=15)
+                        facts = cf.get("facts") or {}
+                        shares = None
+                        for ns, tag in (("dei", "EntityCommonStockSharesOutstanding"), ("us-gaap", "CommonStockSharesOutstanding")):
+                            units = (((facts.get(ns) or {}).get(tag) or {}).get("units") or {}).get("shares") or []
+                            if units:
+                                units_sorted = sorted(units, key=lambda u: str(u.get("end") or ""), reverse=True)
+                                shares = float(units_sorted[0].get("val") or 0.0)
+                                if shares > 0:
+                                    break
+                        if shares:
+                            mcap = round(shares * px, 2)
+                    except Exception:
+                        pass
+                return {
+                    "asset": f"{longname} ({sym})",
+                    "asset_type": "equity",
+                    "market_cap_usd": mcap,
+                    "volume_24h_usd": vol_usd,
+                    "price_usd": px,
+                    "metrics": f"Price ${px:,.2f} ({meta.get('currency','USD')}); 24h volume {vol_sh:,.0f} shares; exchange {meta.get('exchangeName')}",
+                    "as_of": now_iso,
+                    "source": "finance.yahoo.com + sec.gov",
+                }
+        except Exception:
+            continue
 
     raise ValueError(f"Could not resolve financial data for asset: {q}")
 
@@ -567,14 +619,18 @@ def handle_tvl_lookup(protocol: str) -> dict:
     ql = q.lower()
     slug_q = re.sub(r"[^a-z0-9]+", "-", ql).strip("-")
     now = time.time()
-    if not _LLAMA_PROTO_CACHE["protocols"] or now - _LLAMA_PROTO_CACHE["ts"] > 600:
-        _LLAMA_PROTO_CACHE["protocols"] = _get_json("https://api.llama.fi/protocols", timeout=20)
-        _LLAMA_PROTO_CACHE["chains"] = _get_json("https://api.llama.fi/v2/chains", timeout=20)
-        _LLAMA_PROTO_CACHE["ts"] = now
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
 
-    # Check chains exact match first (e.g. "Ethereum", "Solana", "Arbitrum", "Base")
-    for c in _LLAMA_PROTO_CACHE["chains"]:
+    # 1. Fast lightweight chain list (~100KB)
+    if not _LLAMA_PROTO_CACHE.get("chains") or now - _LLAMA_PROTO_CACHE.get("chains_ts", 0.0) > 600:
+        try:
+            _LLAMA_PROTO_CACHE["chains"] = _get_json("https://api.llama.fi/v2/chains", timeout=15)
+            _LLAMA_PROTO_CACHE["chains_ts"] = now
+        except Exception:
+            if not _LLAMA_PROTO_CACHE.get("chains"):
+                _LLAMA_PROTO_CACHE["chains"] = []
+
+    for c in _LLAMA_PROTO_CACHE.get("chains") or []:
         cn = str(c.get("name") or "").lower()
         if cn == ql or str(c.get("gecko_id") or "").lower() == ql:
             return {
@@ -585,7 +641,35 @@ def handle_tvl_lookup(protocol: str) -> dict:
                 "as_of": now_iso,
             }
 
-    # Check protocols exact slug / exact name / prefix
+    # 2. Sub-second direct /tvl/{slug} lookup (avoids downloading 30MB /protocols catalog!)
+    if slug_q:
+        try:
+            raw_tvl = subprocess.check_output(
+                ["curl", "-sSL", "--max-time", "8", f"https://api.llama.fi/tvl/{urllib.parse.quote(slug_q)}"],
+                text=True,
+            ).strip()
+            val = float(raw_tvl)
+            if val > 0:
+                return {
+                    "protocol_or_chain": q,
+                    "slug": slug_q,
+                    "kind": "protocol",
+                    "tvl_usd": round(val, 2),
+                    "source": "api.llama.fi",
+                    "as_of": now_iso,
+                }
+        except Exception:
+            pass
+
+    # 3. Fallback to compressed /protocols catalog for fuzzy/display-name matching
+    if not _LLAMA_PROTO_CACHE.get("protocols") or now - _LLAMA_PROTO_CACHE.get("ts", 0.0) > 900:
+        raw_p = subprocess.check_output(
+            ["curl", "-sSL", "--compressed", "--max-time", "30", "https://api.llama.fi/protocols"],
+            text=True,
+        )
+        _LLAMA_PROTO_CACHE["protocols"] = json.loads(raw_p)
+        _LLAMA_PROTO_CACHE["ts"] = now
+
     best = None
     for p in _LLAMA_PROTO_CACHE["protocols"]:
         ps = str(p.get("slug") or "").lower()

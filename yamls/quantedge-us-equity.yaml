@@ -1,0 +1,37 @@
+version: "1"
+kind: miner
+slug: quantedge-us-equity
+protocol: generic
+name: QuantEdge US Equity Live Quote Provider
+description: Deterministic real-time US equity market price quotes in US dollars for NYSE and NASDAQ tickers.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 20
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/stock-price
+    external_path: /telegraph/stock-price
+    method: GET
+    description: Live US equity price in USD for NYSE/NASDAQ stock tickers (e.g. AAPL, MSFT, NVDA, SPY).
+    intents:
+      - STOCK_PRICE_US_EQUITY
+    params:
+      query:
+        required:
+          - name: ticker
+            type: string
+            intents: ["*"]
+            description: "US stock ticker symbol (e.g. AAPL, MSFT, NVDA)."
+semantics:
+  supported_intents:
+    - STOCK_PRICE_US_EQUITY
+intent_mapping:
+  STOCK_PRICE_US_EQUITY:
+    endpoint: /telegraph/stock-price
+    input:
+      ticker: { from: ticker }
+    output:
+      price_usd: { path: price_usd, unit: US dollars }
+      ticker: { path: ticker }
+      exchange: { path: exchange }

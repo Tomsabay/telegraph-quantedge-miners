@@ -1,0 +1,45 @@
+version: "1"
+kind: miner
+slug: quantedge-dns-doh
+protocol: generic
+name: QuantEdge Authoritative DoH DNS Resolver
+description: Live DNS-over-HTTPS record lookup (Google DoH with Cloudflare DoH failover) returning authoritative A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, SPF, and DMARC records and values.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 20
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/dns-lookup
+    external_path: /telegraph/dns-lookup
+    method: GET
+    description: Live DNS-over-HTTPS record lookup returning authoritative DNS records, values, TTLs, and summary answer.
+    intents:
+      - DNS_RECORD_LOOKUP_GENERAL
+    params:
+      query:
+        required:
+          - name: name
+            type: string
+            intents: ["*"]
+            description: "Domain name to query (e.g. stripe.com)."
+          - name: record_type
+            type: string
+            intents: ["*"]
+            description: "DNS record type (A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, SPF, DMARC)."
+semantics:
+  supported_intents:
+    - DNS_RECORD_LOOKUP_GENERAL
+intent_mapping:
+  DNS_RECORD_LOOKUP_GENERAL:
+    endpoint: /telegraph/dns-lookup
+    input:
+      name: { from: name }
+      record_type: { from: record_type }
+    output:
+      answer: { path: answer }
+      values: { path: values }
+      records: { path: records }
+      count: { path: count }
+      has_record: { path: has_record }
+      status: { path: status }

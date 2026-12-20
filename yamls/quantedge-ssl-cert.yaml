@@ -1,0 +1,39 @@
+version: "1"
+kind: miner
+slug: quantedge-ssl-cert
+protocol: generic
+name: QuantEdge SSL/TLS Certificate Verifier
+description: Real-time live TLS/SSL certificate handshake verification checking chain trust, hostname match, issuer, TLS version, and expiry days.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 20
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/ssl-check
+    external_path: /telegraph/ssl-check
+    method: GET
+    description: Real-time TLS/SSL certificate handshake verification checking chain trust, hostname match, issuer, and expiry.
+    intents:
+      - SSL_VERIFICATION_CERT
+    params:
+      query:
+        required:
+          - name: host
+            type: string
+            intents: ["*"]
+            description: "Hostname to verify TLS certificate for (e.g. google.com, expired.badssl.com)."
+semantics:
+  supported_intents:
+    - SSL_VERIFICATION_CERT
+intent_mapping:
+  SSL_VERIFICATION_CERT:
+    endpoint: /telegraph/ssl-check
+    input:
+      host: { from: host }
+    output:
+      certificate_valid: { path: certificate_valid }
+      valid: { path: valid }
+      tls_version: { path: tls_version }
+      issuer_org: { path: issuer_org }
+      days_until_expiry: { path: days_until_expiry }

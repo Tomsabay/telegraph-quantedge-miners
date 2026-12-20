@@ -1,0 +1,37 @@
+version: "1"
+kind: miner
+slug: quantedge-crypto-usd
+protocol: generic
+name: QuantEdge Real-Time Crypto USD Spot Oracle
+description: Sub-second deterministic cryptocurrency USD spot price oracle powered by live exchange orderbooks.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/crypto-price
+    external_path: /telegraph/crypto-price
+    method: GET
+    description: Current live USD spot price for major cryptocurrencies (BTC, ETH, SOL, ARB, LINK, AVAX, etc.).
+    intents:
+      - CRYPTO_PRICE_USD
+    params:
+      query:
+        required:
+          - name: symbol
+            type: string
+            intents: ["*"]
+            description: "Cryptocurrency ticker symbol (e.g. BTC, ETH, SOL)."
+semantics:
+  supported_intents:
+    - CRYPTO_PRICE_USD
+intent_mapping:
+  CRYPTO_PRICE_USD:
+    endpoint: /telegraph/crypto-price
+    input:
+      symbol: { from: symbol }
+    output:
+      price_usd: { path: price_usd, unit: US dollars }
+      symbol: { path: symbol }
+      source: { path: source }

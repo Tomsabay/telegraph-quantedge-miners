@@ -1,0 +1,48 @@
+version: "1"
+kind: miner
+slug: quantedge-email-sec
+protocol: generic
+name: QuantEdge Email Security SPF/DMARC/MX Auditor
+description: Live Cloudflare DNS-over-HTTPS email security lookup returning parsed SPF, DMARC, MX, and TXT records with RFC DNS status.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/email-security
+    external_path: /telegraph/email-security
+    method: GET
+    description: Live DNS-over-HTTPS email security lookup returning parsed SPF, DMARC, MX, and TXT records plus RFC status.
+    intents:
+      - EMAIL_SECURITY_GENERAL
+    params:
+      query:
+        required:
+          - name: domain
+            type: string
+            intents: ["*"]
+            description: "Email domain name (e.g. stripe.com, google.com)."
+          - name: record_type
+            type: string
+            intents: ["*"]
+            description: "DNS record type to query (MX, TXT, SPF, DMARC)."
+semantics:
+  supported_intents:
+    - EMAIL_SECURITY_GENERAL
+intent_mapping:
+  EMAIL_SECURITY_GENERAL:
+    endpoint: /telegraph/email-security
+    input:
+      domain: { from: domain }
+      record_type: { from: record_type }
+    output:
+      answer: { path: answer }
+      spf_record: { path: spf_record }
+      dmarc_record: { path: dmarc_record }
+      has_spf: { path: has_spf }
+      has_dmarc: { path: has_dmarc }
+      records: { path: records }
+      record_count: { path: record_count }
+      lookup_ok: { path: lookup_ok }
+      dns_status_name: { path: dns_status_name }
