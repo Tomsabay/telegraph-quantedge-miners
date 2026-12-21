@@ -1,0 +1,45 @@
+version: "1"
+kind: miner
+slug: quantedge-academic-search
+protocol: generic
+name: QuantEdge Multi-Source Scholarly Literature Search
+description: Three-source deduplicated scholarly paper search fusing OpenAlex (citations, DOIs, venues), arXiv preprints, and Crossref bibliographic metadata.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/academic-search
+    external_path: /telegraph/academic-search
+    method: GET
+    description: Search peer-reviewed scholarly literature and preprints returning titles, DOIs, venues, total match counts, and a concise synthesis.
+    intents:
+      - ACADEMIC_SEARCH_GENERAL
+    params:
+      query:
+        required:
+          - name: query
+            type: string
+            intents: ["*"]
+            description: "Scholarly research topic or paper query (e.g. CRISPR gene editing, FlashAttention)."
+        optional:
+          - name: limit
+            type: integer
+            intents: ["*"]
+            description: "Maximum papers to return (default 5, max 10)."
+semantics:
+  supported_intents:
+    - ACADEMIC_SEARCH_GENERAL
+intent_mapping:
+  ACADEMIC_SEARCH_GENERAL:
+    endpoint: /telegraph/academic-search
+    input:
+      query: { from: query }
+      limit: { from: limit }
+    output:
+      answer: { path: answer }
+      paper_titles: { path: paper_titles }
+      dois: { path: dois }
+      total_matches: { path: total_matches }
+      brief: { path: brief }

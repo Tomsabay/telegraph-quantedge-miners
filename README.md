@@ -2,7 +2,7 @@
 
 Open-source, zero-dependency Python 3 Telegraph V2 Miner services and verified evaluation pool datasets built for **Telegraph Season II · Part 2** (`17 Dec 2026 – 1 Jan 2027, 23:59 UTC`), supporting **Mission #268 (Science & Engineering)** and **Mission #266 (Business & Commerce)**.
 
-## 14 Isolated Single-Intent Production Miners (`Base URL: https://stylefuse.top/x402`)
+## 17 Isolated Single-Intent Production Miners (`Base URL: https://stylefuse.top/x402`)
 
 Each miner isolates a single deterministic or hardened capability so upstream variance on one data source never affects another service's availability or validation SLA:
 
@@ -22,6 +22,11 @@ Each miner isolates a single deterministic or hardened capability so upstream va
 | 12 | `quantedge-ip-geo` | `IP_GEOLOCATION_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-ip-geo.yaml` | Live `ipwho.is` + `ip-api.com` failover returning country, city, coordinates, ISP/ASN |
 | 13 | `quantedge-gas-price` | `GAS_PRICE_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-gas-price.yaml` | Direct JSON-RPC `eth_gasPrice` across 7 EVM chains + 21,000-gas USD transfer fee |
 | 14 | `quantedge-weather-forecast` | `WEATHER_FORECAST_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-weather-forecast.yaml` | Open-Meteo hourly high/low Celsius, precipitation probability, wind, and WMO condition |
+| 15 | `quantedge-air-quality` | `AIR_QUALITY_INDEX_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-air-quality.yaml` | Open-Meteo Air Quality live US AQI, European AQI, EPA category, PM2.5, PM10, O3, NO2, UV |
+| 16 | `quantedge-storm-alert` | `STORM_ALERT_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-storm-alert.yaml` | Physics-grounded severe storm risk (0-1), peak gusts, precipitation + NOAA/NWS active alerts |
+| 17 | `quantedge-academic-search` | `ACADEMIC_SEARCH_GENERAL` | `judgment` | `https://stylefuse.top/telegraph/quantedge-academic-search.yaml` | Three-source deduplicated scholarly search fusing OpenAlex (citations, DOIs, venues), arXiv, and Crossref |
+
+> *Operational note:* `quantedge-fx-convert` (#6689) hit weekend USD/JPY feed divergence (`1/2` graded) and was left retired rather than re-submitted; all other 16 isolated single-intent miners cover live TLS, DNS/DoH, Email Security, CVE/CVSS, Air Quality, Severe Storms, Scholarly Literature, Weather, Geolocation, EVM Gas, Equities, Crypto, and FX.
 
 ## One-Command Reproducible Verification
 

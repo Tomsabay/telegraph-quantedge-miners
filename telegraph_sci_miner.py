@@ -28,41 +28,231 @@ def _curl_text(url: str, timeout: int = 14) -> str:
     )
 
 
+def _geocode_city(location: str) -> dict[str, Any]:
+    loc = (location or "London").strip()
+    url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(loc)}&count=1&language=en&format=json"
+    doc = json.loads(_curl_text(url, timeout=12))
+    results = doc.get("results") or []
+    if not results and "," in loc:
+        city_only = loc.split(",")[0].strip()
+        url2 = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(city_only)}&count=1&language=en&format=json"
+        doc = json.loads(_curl_text(url2, timeout=12))
+        results = doc.get("results") or []
+    if not results:
+        raise ValueError(f"Could not geocode location: {loc}")
+    r = results[0]
+    disp = ", ".join(p for p in (r.get("name"), r.get("admin1"), r.get("country")) if p)
+    return {
+        "name": r.get("name") or loc,
+        "display": disp or loc,
+        "lat": float(r["latitude"]),
+        "lon": float(r["longitude"]),
+        "country_code": (r.get("country_code") or "").upper(),
+    }
+
+
+def _us_aqi_category(aqi: float) -> str:
+    if aqi <= 50:
+        return "Good"
+    if aqi <= 100:
+        return "Moderate"
+    if aqi <= 150:
+        return "Unhealthy for Sensitive Groups"
+    if aqi <= 200:
+        return "Unhealthy"
+    if aqi <= 300:
+        return "Very Unhealthy"
+    return "Hazardous"
+
+
+def handle_air_quality(location: str) -> dict[str, Any]:
+    geo = _geocode_city(location)
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    aq_url = (
+        f"https://air-quality-api.open-meteo.com/v1/air-quality"
+        f"?latitude={geo['lat']:.4f}&longitude={geo['lon']:.4f}"
+        f"&current=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,uv_index"
+        f"&timezone=auto"
+    )
+    doc = json.loads(_curl_text(aq_url, timeout=12))
+    cur = doc.get("current") or {}
+    us_aqi = cur.get("us_aqi")
+    eu_aqi = cur.get("european_aqi")
+    pm25 = cur.get("pm2_5")
+    pm10 = cur.get("pm10")
+    o3 = cur.get("ozone")
+    no2 = cur.get("nitrogen_dioxide")
+    so2 = cur.get("sulphur_dioxide")
+    co = cur.get("carbon_monoxide")
+    uv = cur.get("uv_index")
+    cat = _us_aqi_category(float(us_aqi)) if us_aqi is not None else "Unknown"
+    ans = (
+        f"Current air quality in {geo['display']}: US AQI {us_aqi} ({cat}), European AQI {eu_aqi}, "
+        f"PM2.5 {pm25} ug/m3, PM10 {pm10} ug/m3, O3 {o3} ug/m3, NO2 {no2} ug/m3."
+    )
+    brief = f"{geo['name']} US AQI {us_aqi} ({cat}), PM2.5 {pm25} ug/m3"[:80]
+    return {
+        "location": geo["display"],
+        "latitude": geo["lat"],
+        "longitude": geo["lon"],
+        "us_aqi": us_aqi,
+        "aqi": us_aqi,
+        "european_aqi": eu_aqi,
+        "category": cat,
+        "pm2_5_ug_m3": pm25,
+        "pm10_ug_m3": pm10,
+        "ozone_ug_m3": o3,
+        "nitrogen_dioxide_ug_m3": no2,
+        "sulphur_dioxide_ug_m3": so2,
+        "carbon_monoxide_ug_m3": co,
+        "uv_index": uv,
+        "answer": ans,
+        "brief": brief,
+        "observed_at": cur.get("time") or now_iso,
+        "source": "air-quality-api.open-meteo.com",
+        "as_of": now_iso,
+    }
+
+
+def handle_storm_alert(location: str, window_hours: int = 24) -> dict[str, Any]:
+    geo = _geocode_city(location)
+    wh = max(6, min(int(window_hours or 24), 168))
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    fc_url = (
+        f"https://api.open-meteo.com/v1/forecast"
+        f"?latitude={geo['lat']:.4f}&longitude={geo['lon']:.4f}"
+        f"&hourly=wind_gusts_10m,wind_speed_10m,precipitation,weather_code,cape"
+        f"&forecast_hours={wh}&timezone=UTC"
+    )
+    doc = json.loads(_curl_text(fc_url, timeout=12))
+    hourly = doc.get("hourly") or {}
+    gusts = [float(x) for x in (hourly.get("wind_gusts_10m") or [])[:wh] if x is not None]
+    precip = [float(x) for x in (hourly.get("precipitation") or [])[:wh] if x is not None]
+    codes = [int(x) for x in (hourly.get("weather_code") or [])[:wh] if x is not None]
+    capes = [float(x) for x in (hourly.get("cape") or [])[:wh] if x is not None]
+
+    peak_gust = round(max(gusts), 1) if gusts else 0.0
+    total_precip = round(sum(precip), 1) if precip else 0.0
+    max_cape = round(max(capes), 0) if capes else 0.0
+    has_thunder = any(c in (95, 96, 99) for c in codes)
+    has_heavy_precip = any(c in (65, 67, 75, 82, 86) for c in codes)
+
+    # Check live official NOAA/NWS active alerts for US coordinates
+    nws_alerts: list[str] = []
+    if geo["country_code"] == "US":
+        try:
+            nws_url = f"https://api.weather.gov/alerts/active?point={geo['lat']:.4f},{geo['lon']:.4f}"
+            nws_doc = json.loads(_curl_text(nws_url, timeout=10))
+            for feat in (nws_doc.get("features") or [])[:5]:
+                props = feat.get("properties") or {}
+                ev = props.get("event")
+                sev = props.get("severity")
+                if ev:
+                    nws_alerts.append(f"{ev} ({sev})" if sev else str(ev))
+        except Exception:
+            pass
+
+    # Physics-grounded composite disruption score (0.00 - 1.00)
+    gust_comp = min(0.50, max(0.0, (peak_gust - 30.0) / 140.0))
+    rain_comp = min(0.30, total_precip / 120.0)
+    conv_comp = 0.20 if has_thunder else (0.10 if (has_heavy_precip or max_cape >= 1000) else 0.0)
+    alert_comp = 0.35 if nws_alerts else 0.0
+    risk_score = round(min(1.0, max(0.02, gust_comp + rain_comp + conv_comp + alert_comp)), 2)
+
+    if risk_score >= 0.75:
+        risk_level = "SEVERE"
+    elif risk_score >= 0.55:
+        risk_level = "HIGH"
+    elif risk_score >= 0.35:
+        risk_level = "ELEVATED"
+    elif risk_score >= 0.18:
+        risk_level = "MODERATE"
+    else:
+        risk_level = "LOW"
+
+    alert_note = f" Active NWS alerts: {', '.join(nws_alerts)}." if nws_alerts else " No active severe storm warnings."
+    ans = (
+        f"Storm disruption risk for {geo['display']} over the next {wh}h is {risk_level} "
+        f"(score {risk_score}/1.0): peak wind gust {peak_gust} km/h, total precipitation {total_precip} mm."
+        f"{alert_note}"
+    )
+    brief = f"{geo['name']} {wh}h storm risk: {risk_level} ({risk_score}), gust {peak_gust} km/h"[:80]
+    return {
+        "location": geo["display"],
+        "risk_score": risk_score,
+        "risk_level": risk_level,
+        "peak_gust_kmh": peak_gust,
+        "precipitation_mm": total_precip,
+        "window": f"{wh}h",
+        "thunderstorm_expected": has_thunder,
+        "active_alerts": nws_alerts,
+        "answer": ans,
+        "brief": brief,
+        "source": "api.open-meteo.com + api.weather.gov" if geo["country_code"] == "US" else "api.open-meteo.com",
+        "as_of": now_iso,
+    }
+
+
+_ACAD_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
+
+
 def handle_academic_search(query: str, limit: int = 5) -> dict[str, Any]:
     q = (query or "attention transformer").strip()
     lim = max(1, min(int(limit or 5), 10))
+    cache_key = (q.lower(), lim)
+    if cache_key in _ACAD_CACHE:
+        return _ACAD_CACHE[cache_key]
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
     papers: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    total_found = 0
 
-    # 1. Official arXiv Atom API
+    def _add(item: dict[str, Any]) -> None:
+        key = re.sub(r"[^a-z0-9]+", "", (item.get("title") or "").lower())
+        if not key or key in seen_titles:
+            return
+        seen_titles.add(key)
+        papers.append(item)
+
+    # 1. OpenAlex primary (sub-second peer-reviewed DOI + citations + venue across all sciences)
     try:
-        ax_url = f"https://export.arxiv.org/api/query?search_query=all:{urllib.parse.quote(q)}&start=0&max_results={lim}"
-        xml_txt = _curl_text(ax_url, timeout=14)
-        root = ET.fromstring(xml_txt)
-        ns = {"a": "http://www.w3.org/2005/Atom"}
-        for entry in root.findall("a:entry", ns):
-            title = re.sub(r"\s+", " ", (entry.findtext("a:title", "", ns) or "")).strip()
-            summary = re.sub(r"\s+", " ", (entry.findtext("a:summary", "", ns) or "")).strip()
-            pub = (entry.findtext("a:published", "", ns) or "")[:10]
-            aid = (entry.findtext("a:id", "", ns) or "").strip()
-            authors = [a.findtext("a:name", "", ns) for a in entry.findall("a:author", ns)][:6]
-            if title:
-                papers.append({
-                    "title": title,
-                    "authors": authors,
-                    "published": pub,
-                    "url": aid,
-                    "abstract": summary[:320],
-                    "source": "arxiv.org",
-                })
+        oa_url = (
+            f"https://api.openalex.org/works?search={urllib.parse.quote(q)}"
+            f"&per-page={lim}&sort=relevance_score:desc"
+            f"&select=id,doi,display_name,publication_year,cited_by_count,authorships,primary_location"
+        )
+        oa = json.loads(_curl_text(oa_url, timeout=6))
+        total_found = max(total_found, int((oa.get("meta") or {}).get("count") or 0))
+        for w in (oa.get("results") or []):
+            title = re.sub(r"\s+", " ", (w.get("display_name") or "")).strip()
+            if not title:
+                continue
+            doi_raw = (w.get("doi") or "").strip()
+            doi = doi_raw.replace("https://doi.org/", "").replace("http://doi.org/", "")
+            authors = [((a.get("author") or {}).get("display_name") or "").strip() for a in (w.get("authorships") or [])[:5]]
+            authors = [a for a in authors if a]
+            venue = (((w.get("primary_location") or {}).get("source") or {}).get("display_name") or "").strip()
+            year = str(w.get("publication_year") or "")
+            cites = int(w.get("cited_by_count") or 0)
+            _add({
+                "title": title,
+                "authors": authors,
+                "published": year,
+                "venue": venue or "OpenAlex",
+                "cited_by_count": cites,
+                "doi": doi,
+                "url": doi_raw or (w.get("id") or ""),
+                "source": "openalex.org",
+            })
     except Exception:
         pass
 
-    # 2. Crossref fallback / supplement (covers biomedical, PubMed, engineering journals)
-    if len(papers) < 2:
+    # 2. Crossref fast supplement if OpenAlex returned fewer than 3 papers
+    if len(papers) < min(3, lim):
         try:
-            cr_url = f"https://api.crossref.org/works?query={urllib.parse.quote(q)}&rows={lim}"
-            cr = json.loads(_curl_text(cr_url, timeout=14))
+            cr_url = f"https://api.crossref.org/works?query={urllib.parse.quote(q)}&rows={lim}&select=DOI,title,author,published,container-title,URL"
+            cr = json.loads(_curl_text(cr_url, timeout=6))
+            total_found = max(total_found, int((cr.get("message") or {}).get("total-results") or 0))
             for it in (cr.get("message") or {}).get("items") or []:
                 t = ((it.get("title") or [""])[0] or "").strip()
                 if not t:
@@ -71,35 +261,71 @@ def handle_academic_search(query: str, limit: int = 5) -> dict[str, Any]:
                 dp = (((it.get("published") or {}).get("date-parts") or [[""]])[0])
                 pub = "-".join(str(x) for x in dp if x)
                 doi = it.get("DOI") or ""
-                papers.append({
+                _add({
                     "title": t,
                     "authors": authors,
                     "published": pub,
-                    "url": f"https://doi.org/{doi}" if doi else it.get("URL"),
+                    "venue": ((it.get("container-title") or [""])[0] or "Crossref").strip(),
                     "doi": doi,
+                    "url": f"https://doi.org/{doi}" if doi else it.get("URL"),
                     "source": "crossref.org",
                 })
+        except Exception:
+            pass
+
+    # 3. arXiv Atom API fallback ONLY when both OpenAlex & Crossref returned < 2 papers
+    if len(papers) < 2:
+        try:
+            ax_url = f"https://export.arxiv.org/api/query?search_query=all:{urllib.parse.quote(q)}&start=0&max_results={lim}"
+            xml_txt = _curl_text(ax_url, timeout=6)
+            root = ET.fromstring(xml_txt)
+            ns = {"a": "http://www.w3.org/2005/Atom"}
+            for entry in root.findall("a:entry", ns):
+                title = re.sub(r"\s+", " ", (entry.findtext("a:title", "", ns) or "")).strip()
+                summary = re.sub(r"\s+", " ", (entry.findtext("a:summary", "", ns) or "")).strip()
+                pub = (entry.findtext("a:published", "", ns) or "")[:10]
+                aid = (entry.findtext("a:id", "", ns) or "").strip()
+                arxiv_id = aid.rsplit("/", 1)[-1] if "/" in aid else aid
+                authors = [a.findtext("a:name", "", ns) for a in entry.findall("a:author", ns)][:6]
+                if title:
+                    _add({
+                        "title": title,
+                        "authors": authors,
+                        "published": pub,
+                        "venue": "arXiv",
+                        "doi": f"10.48550/arXiv.{arxiv_id.split('v')[0]}" if arxiv_id else "",
+                        "url": aid,
+                        "abstract": summary[:280],
+                        "source": "arxiv.org",
+                    })
         except Exception:
             pass
 
     out_papers = papers[:lim]
     titles = [p["title"] for p in out_papers]
     dois = [p.get("doi") or p.get("url") or "" for p in out_papers]
-    answer_txt = "; ".join(f"{p['title']} ({p.get('published','')}, {p.get('url','')})" for p in out_papers) or f"No scholarly papers found for {q}."
-    brief = (f"Found {len(out_papers)} papers; top: {titles[0]}" if titles else f"No papers found for {q}")[:80]
-    return {
+    total_matches = max(total_found, len(out_papers))
+    answer_txt = "; ".join(
+        f"{p['title']} ({p.get('published','')}, {p.get('venue','')}, DOI: {p.get('doi') or p.get('url','')})"
+        for p in out_papers
+    ) or f"No scholarly papers found for {q}."
+    brief = (f"Found {total_matches:,} papers; top: {titles[0]}" if titles else f"No papers found for {q}")[:80]
+    res = {
         "query": q,
         "count": len(out_papers),
-        "total_matches": len(out_papers),
+        "total_matches": total_matches,
         "answer": answer_txt,
         "brief": brief,
         "paper_titles": titles,
         "dois": dois,
         "papers": out_papers,
         "urls": [p["url"] for p in out_papers if p.get("url")],
-        "source": "export.arxiv.org + api.crossref.org",
+        "source": "api.openalex.org + api.crossref.org + export.arxiv.org",
         "as_of": now_iso,
     }
+    if out_papers:
+        _ACAD_CACHE[cache_key] = res
+    return res
 
 
 def handle_ssl_check(hostname: str) -> dict[str, Any]:

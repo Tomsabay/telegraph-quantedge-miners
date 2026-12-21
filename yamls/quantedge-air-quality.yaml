@@ -1,0 +1,43 @@
+version: "1"
+kind: miner
+slug: quantedge-air-quality
+protocol: generic
+name: QuantEdge Global Air Quality & PM2.5 Index Oracle
+description: Real-time atmospheric monitoring oracle returning US AQI, European AQI, EPA health category, PM2.5, PM10, ground-level ozone (O3), NO2, SO2, CO, and UV index via Open-Meteo Air Quality.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/air-quality
+    external_path: /telegraph/air-quality
+    method: GET
+    description: Live air quality index (US AQI, EU AQI) and particulate/gas readings (PM2.5, PM10, O3, NO2) for any global city.
+    intents:
+      - AIR_QUALITY_INDEX_GENERAL
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "City or location name (e.g. Los Angeles, Beijing, London, Delhi)."
+semantics:
+  supported_intents:
+    - AIR_QUALITY_INDEX_GENERAL
+intent_mapping:
+  AIR_QUALITY_INDEX_GENERAL:
+    endpoint: /telegraph/air-quality
+    input:
+      location: { from: location }
+    output:
+      location: { path: location }
+      us_aqi: { path: us_aqi }
+      european_aqi: { path: european_aqi }
+      category: { path: category }
+      pm2_5_ug_m3: { path: pm2_5_ug_m3, unit: ug/m3 }
+      pm10_ug_m3: { path: pm10_ug_m3, unit: ug/m3 }
+      ozone_ug_m3: { path: ozone_ug_m3, unit: ug/m3 }
+      answer: { path: answer }
+      brief: { path: brief }

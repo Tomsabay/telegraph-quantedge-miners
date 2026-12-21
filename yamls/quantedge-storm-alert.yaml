@@ -1,0 +1,48 @@
+version: "1"
+kind: miner
+slug: quantedge-storm-alert
+protocol: generic
+name: QuantEdge Severe Storm & Weather Disruption Monitor
+description: Physics-grounded severe storm risk monitor combining Open-Meteo hourly wind gusts, precipitation totals, thunderstorm WMO codes, and live NOAA/NWS active alerts.
+base_url: https://stylefuse.top/x402
+rate_limit_per_sec: 5
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+endpoints:
+  - path: /telegraph/storm-alert
+    external_path: /telegraph/storm-alert
+    method: GET
+    description: Severe weather disruption risk score (0-1), risk level, peak gusts (km/h), total precipitation (mm), and active NWS warnings.
+    intents:
+      - STORM_ALERT_GENERAL
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "Resolvable city or place name (e.g. Miami, Florida; Tokyo; Houston, Texas)."
+        optional:
+          - name: window_hours
+            type: integer
+            intents: ["*"]
+            description: "Forecast window in hours (default 24, range 6-168)."
+semantics:
+  supported_intents:
+    - STORM_ALERT_GENERAL
+intent_mapping:
+  STORM_ALERT_GENERAL:
+    endpoint: /telegraph/storm-alert
+    input:
+      location: { from: location }
+      window_hours: { from: window_hours }
+    output:
+      location: { path: location }
+      risk_score: { path: risk_score }
+      risk_level: { path: risk_level }
+      peak_gust_kmh: { path: peak_gust_kmh, unit: km/h }
+      precipitation_mm: { path: precipitation_mm, unit: mm }
+      window: { path: window }
+      answer: { path: answer }
+      brief: { path: brief }

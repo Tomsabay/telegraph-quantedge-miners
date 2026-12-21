@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible live verification suite for all 14 isolated QuantEdge Telegraph V2 miners."""
+"""Reproducible live verification suite for all 17 isolated QuantEdge Telegraph V2 miners."""
 import json
 import urllib.request
 
@@ -21,6 +21,9 @@ YAMLS = [
     "quantedge-ip-geo.yaml",
     "quantedge-gas-price.yaml",
     "quantedge-weather-forecast.yaml",
+    "quantedge-air-quality.yaml",
+    "quantedge-storm-alert.yaml",
+    "quantedge-academic-search.yaml",
 ]
 
 TESTS = [
@@ -38,6 +41,9 @@ TESTS = [
     ("IP_GEOLOCATION_GENERAL", "/telegraph/ip-geo?ip=8.8.8.8", lambda d: d.get("ip") == "8.8.8.8" and bool(d.get("country")) and bool(d.get("isp"))),
     ("GAS_PRICE_GENERAL", "/telegraph/gas-price?chain=ethereum", lambda d: float(d.get("gas_price_gwei", 0)) > 0),
     ("WEATHER_FORECAST_GENERAL", "/telegraph/weather-forecast?location=Reykjavik&window_hours=24", lambda d: float(d.get("temp_max_c", -999)) >= float(d.get("temp_min_c", 999)) and bool(d.get("condition"))),
+    ("AIR_QUALITY_INDEX_GENERAL", "/telegraph/air-quality?location=Tokyo", lambda d: d.get("us_aqi") is not None and d.get("pm2_5_ug_m3") is not None and bool(d.get("answer"))),
+    ("STORM_ALERT_GENERAL", "/telegraph/storm-alert?location=Miami&window_hours=24", lambda d: 0.0 <= float(d.get("risk_score", -1)) <= 1.0 and bool(d.get("risk_level")) and d.get("peak_gust_kmh") is not None),
+    ("ACADEMIC_SEARCH_GENERAL", "/telegraph/academic-search?query=FlashAttention&limit=3", lambda d: int(d.get("total_matches", 0)) >= 1 and len(d.get("paper_titles", [])) >= 1 and bool(d.get("dois"))),
 ]
 
 
